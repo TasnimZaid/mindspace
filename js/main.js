@@ -1,5 +1,5 @@
 // MindSpace: simple colorful notes for work and home. Arabic first, English available.
-import { t, tn, setLang, getLang, LANGS, clockParts, normalize } from './i18n.js';
+import { t, tn, setLang, getLang, LANGS, clockParts, normalize, dayName } from './i18n.js';
 import * as S from './store.js';
 import { h, icon, iconBtn, toast, menu, modal, confirmDialog, download, debounce, $ } from './ui.js';
 import { mountBoard } from './board.js';
@@ -36,7 +36,7 @@ applyTheme();
 function route() {
   const [view = 'all', id] = location.hash.replace(/^#\/?/, '').split('/');
   if (view === 'label' && S.getLabel(decodeURIComponent(id || ''))) return { view, id: decodeURIComponent(id) };
-  if (['reminders', 'archive', 'trash'].includes(view)) return { view };
+  if (['reminders', 'recipes', 'days', 'archive', 'trash'].includes(view)) return { view };
   return { view: 'all' };
 }
 const go = (hash) => {
@@ -52,7 +52,13 @@ window.addEventListener('hashchange', () => {
 /* ---------- which notes ---------- */
 function matches(n, q) {
   if (!q) return true;
-  const hay = normalize([n.title, n.text, ...(n.items || []).map((i) => i.text), ...n.labels.map((id) => S.labelName(S.getLabel(id)))].join(' '));
+  const hay = normalize([
+    n.title, n.text, n.videoTitle,
+    ...(n.items || []).map((i) => i.text),
+    ...n.labels.map((id) => S.labelName(S.getLabel(id))),
+    ...(n.days || []).map((d) => dayName(d)),
+    S.isRecipe(n) ? t('recipe') : '',
+  ].join(' '));
   return q.split(/\s+/).every((w) => hay.includes(w));
 }
 function visible(r) {
@@ -62,22 +68,36 @@ function visible(r) {
   else if (r.view === 'archive') list = all.filter((n) => !n.trashedAt && n.archived);
   else if (r.view === 'reminders') list = all.filter((n) => !n.trashedAt && n.reminder);
   else if (r.view === 'label') list = all.filter((n) => !n.trashedAt && !n.archived && n.labels.includes(r.id));
-  else list = all.filter((n) => !n.trashedAt && !n.archived);
+  else if (r.view === 'recipes') list = all.filter((n) => !n.trashedAt && !n.archived && S.isRecipe(n));
+  else if (r.view === 'days') list = all.filter((n) => !n.trashedAt && !n.archived && n.days?.length);
+  // Recipes have their own list; a search from All notes still finds them.
+  else list = all.filter((n) => !n.trashedAt && !n.archived && (!S.isRecipe(n) || ui.query.trim()));
   const q = normalize(ui.query.trim());
   list = list.filter((n) => matches(n, q));
   if (ui.filter === 'lists') list = list.filter((n) => n.items?.length);
   if (ui.filter === 'reminders') list = list.filter((n) => n.reminder);
   if (ui.filter === 'images') list = list.filter((n) => n.imageId);
+  if (ui.filter === 'videos') list = list.filter((n) => n.video);
   return list.sort((a, b) => b.createdAt - a.createdAt);
 }
 function sections(r, list) {
+  if (r.view === 'days') {
+    // A week that starts today: today, tomorrow, then the other days in order.
+    const today = new Date().getDay();
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = (today + i) % 7;
+      const day = dayName(d);
+      const notes = list.filter((n) => n.days.includes(d)).sort((a, b) => Number(b.pinned) - Number(a.pinned));
+      return { title: i === 0 ? t('todayDay', { day }) : i === 1 ? t('tomorrowDay', { day }) : day, notes, cls: i === 0 ? 'today' : '', hint: i === 0 ? t('nothingToday') : null };
+    });
+  }
   if (r.view === 'reminders') {
     const now = Date.now();
     const up = list.filter((n) => n.reminder > now).sort((a, b) => a.reminder - b.reminder);
     const past = list.filter((n) => n.reminder <= now).sort((a, b) => b.reminder - a.reminder);
     return [{ title: up.length && past.length ? t('upcoming') : null, notes: up }, { title: past.length ? t('past') : null, notes: past }];
   }
-  if (r.view === 'all' || r.view === 'label') {
+  if (r.view === 'all' || r.view === 'label' || r.view === 'recipes') {
     const pinned = list.filter((n) => n.pinned);
     const rest = list.filter((n) => !n.pinned);
     return [{ title: pinned.length ? t('pinned') : null, notes: pinned }, { title: pinned.length && rest.length ? t('others') : null, notes: rest }];
@@ -87,6 +107,8 @@ function sections(r, list) {
 const viewInfo = (r) => ({
   all: { title: t('allNotes'), mark: 'lilac', empty: t('emptyAll') },
   reminders: { title: t('reminders'), mark: 'sand', empty: t('emptyReminders') },
+  recipes: { title: t('recipes'), mark: 'green', empty: t('emptyRecipes'), count: 'recipesCount', newLabel: t('newRecipe') },
+  days: { title: t('byDay'), mark: 'mint', empty: t('emptyDays') },
   archive: { title: t('archive'), mark: 'gray', empty: t('emptyArchive') },
   trash: { title: t('trash'), mark: 'coral', empty: t('emptyTrash') },
   label: { title: S.labelName(S.getLabel(r.id)), mark: 'blue', empty: t('emptyLabel') },
@@ -97,8 +119,10 @@ function renderSidebar() {
   const r = route();
   const live = S.notes().filter((n) => !n.trashedAt);
   const count = {
-    all: live.filter((n) => !n.archived).length,
+    all: live.filter((n) => !n.archived && !S.isRecipe(n)).length,
     reminders: live.filter((n) => n.reminder && n.reminder > Date.now()).length,
+    recipes: live.filter((n) => !n.archived && S.isRecipe(n)).length,
+    today: live.filter((n) => !n.archived && n.days?.includes(new Date().getDay())).length,
   };
   const item = (hash, ic, label, active, n) => h('a', { href: hash, class: `nav-item${active ? ' active' : ''}`, 'aria-current': active ? 'page' : null },
     icon(ic, 20), h('span', { class: 'nav-label' }, label), n ? h('span', { class: 'nav-count' }, n) : null);
@@ -110,6 +134,8 @@ function renderSidebar() {
     h('nav', { class: 'nav', 'aria-label': t('menu') },
       item('#/', 'note', t('allNotes'), r.view === 'all', count.all),
       item('#/reminders', 'bell', t('reminders'), r.view === 'reminders', count.reminders),
+      item('#/days', 'calendar', t('byDay'), r.view === 'days', count.today),
+      item('#/recipes', 'recipe', t('recipes'), r.view === 'recipes', count.recipes),
       h('p', { class: 'nav-head' }, t('labels')),
       S.labels().map((l) => item(`#/label/${encodeURIComponent(l.id)}`, 'tag', S.labelName(l), r.view === 'label' && r.id === l.id,
         live.filter((n) => !n.archived && n.labels.includes(l.id)).length)),
@@ -164,7 +190,7 @@ function renderContent() {
   const r = route();
   const info = viewInfo(r);
   const list = visible(r);
-  const filters = [['all', t('filterAll')], ['lists', t('filterLists')], ['reminders', t('filterReminders')], ['images', t('filterImages')]];
+  const filters = [['all', t('filterAll')], ['lists', t('filterLists')], ['reminders', t('filterReminders')], ['images', t('filterImages')], ['videos', t('filterVideos')]];
   const filterLabel = ui.filter === 'all' ? t('filter') : filters.find((f) => f[0] === ui.filter)[1];
   const view = S.settings().view;
   document.title = `${info.title} · ${t('appName')}`;
@@ -172,9 +198,9 @@ function renderContent() {
   const titleRow = h('div', { class: 'title-row' },
     h('span', { class: `title-mark c-${info.mark}`, 'aria-hidden': 'true' }),
     h('h1', {}, info.title),
-    h('span', { class: 'count' }, tn('notesCount', list.length)),
+    h('span', { class: 'count' }, tn(info.count || 'notesCount', list.length)),
     r.view !== 'trash' && r.view !== 'archive'
-      ? h('button', { type: 'button', class: 'btn btn-primary new-note', onClick: newNote }, icon('plus', 20), h('span', {}, t('newNote')))
+      ? h('button', { type: 'button', class: 'btn btn-primary new-note', onClick: newNote }, icon('plus', 20), h('span', {}, info.newLabel || t('newNote')))
       : null);
 
   const tools = h('div', { class: 'toolbar' },
@@ -198,15 +224,21 @@ function renderContent() {
   contentEl.replaceChildren(titleRow, tools, boardHost);
   if (!list.length) {
     const q = ui.query.trim();
+    if (r.view === 'days' && !q && ui.filter === 'all') {
+      boardHost.append(h('div', { class: 'empty' }, icon('calendar', 40), h('p', {}, info.empty)));
+      return;
+    }
     boardHost.append(h('div', { class: 'empty' },
       icon(r.view === 'trash' ? 'trash' : r.view === 'archive' ? 'archive' : r.view === 'reminders' ? 'bell' : 'note', 40),
       h('p', {}, q ? t('emptySearch', { q }) : ui.filter !== 'all' ? t('emptyFilter') : info.empty)));
     return;
   }
-  mountBoard(boardHost, sections(r, list), {
+  const secs = sections(r, list);
+  mountBoard(boardHost, secs, {
     view,
+    route: r.view,
     mode: r.view === 'trash' ? 'trash' : 'notes',
-    onOpen: (id) => openEditor(id),
+    onOpen: (id, opts) => openEditor(id, opts),
     onLabel: (id) => go(`#/label/${encodeURIComponent(id)}`),
   });
 }
@@ -237,7 +269,11 @@ S.on((kind) => {
 /* ---------- actions ---------- */
 function newNote() {
   const r = route();
-  openEditor(null, { defaults: r.view === 'label' ? { labels: [r.id] } : {} });
+  const defaults = r.view === 'label' ? { labels: [r.id] }
+    : r.view === 'recipes' ? { kind: 'recipe', items: [], color: 'sand' }
+      : r.view === 'days' ? { days: [new Date().getDay()] }
+        : {};
+  openEditor(null, { defaults });
 }
 
 async function emptyTrash() {

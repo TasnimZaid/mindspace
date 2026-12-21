@@ -1,5 +1,6 @@
 // Shared pickers used by cards and the editor: color, reminder, labels and image.
-import { t, colorName, fmtWhen } from './i18n.js';
+import { t, colorName, fmtWhen, weekOrder, dayName } from './i18n.js';
+import { parseYouTube, watchUrl } from './youtube.js';
 import { h, icon, popover, closePopover, toast } from './ui.js';
 import { COLORS, labels, labelName, createLabel, findLabelByName } from './store.js';
 import { compress, putImage } from './images.js';
@@ -148,4 +149,64 @@ export function pickImage() {
     (document.querySelector('dialog[open]') || document.body).append(input);
     input.click();
   });
+}
+
+/** Add, change or remove a note's YouTube video. onPick({ id, start } | null). */
+export function videoPicker(anchor, current, onPick) {
+  const input = h('input', { type: 'url', class: 'field', dir: 'ltr', placeholder: t('videoPh'), 'aria-label': t('videoPh'), value: current?.video ? watchUrl(current.video, current.videoStart) : '' });
+  const err = h('p', { class: 'pop-error', role: 'alert', hidden: true }, t('videoInvalid'));
+  const submit = () => {
+    const v = parseYouTube(input.value);
+    if (!v) {
+      err.hidden = false;
+      input.focus();
+      return;
+    }
+    closePopover();
+    onPick(v);
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submit();
+    }
+  });
+  input.addEventListener('input', () => (err.hidden = true));
+  const box = h('div', { class: 'video-pop' },
+    h('p', { class: 'pop-title' }, t('video')),
+    h('div', { class: 'pop-label' }, input, err),
+    h('div', { class: 'pop-actions' },
+      current?.video ? h('button', { type: 'button', class: 'btn btn-quiet', onClick: () => { closePopover(); onPick(null); } }, t('removeVideo')) : null,
+      h('button', { type: 'button', class: 'btn btn-primary', onClick: submit }, t('save'))));
+  popover(anchor, box, { label: t('video') });
+  input.focus();
+  input.select();
+}
+
+/** Pick days of the week for a note. onChange(days) runs on every change. */
+export function daysPicker(anchor, current, onChange) {
+  let days = [...(current || [])];
+  const chips = h('div', { class: 'day-chips', role: 'group', 'aria-label': t('daysTitle') });
+  const set = (next) => {
+    days = weekOrder().filter((d) => next.includes(d));
+    onChange(days);
+    render();
+  };
+  const render = () => {
+    chips.replaceChildren(...weekOrder().map((d) => h('button', {
+      type: 'button',
+      class: 'day-chip',
+      'aria-pressed': String(days.includes(d)),
+      onClick: () => set(days.includes(d) ? days.filter((x) => x !== d) : [...days, d]),
+    }, dayName(d))));
+    allBtn.setAttribute('aria-pressed', String(days.length === 7));
+    clearBtn.hidden = !days.length;
+  };
+  const allBtn = h('button', { type: 'button', class: 'btn btn-quiet', onClick: () => set(days.length === 7 ? [] : [0, 1, 2, 3, 4, 5, 6]) }, t('everyDay'));
+  const clearBtn = h('button', { type: 'button', class: 'btn btn-quiet', onClick: () => set([]) }, t('removeDays'));
+  render();
+  popover(anchor, h('div', { class: 'days-pop' },
+    h('p', { class: 'pop-title' }, t('daysTitle')),
+    chips,
+    h('div', { class: 'pop-actions' }, clearBtn, allBtn)), { label: t('daysTitle') });
 }

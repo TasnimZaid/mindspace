@@ -129,6 +129,36 @@ const DICT = {
     scSearch: 'البحث',
     scClose: 'إغلاق الملاحظة',
     noteOptions: 'خيارات الملاحظة',
+    recipes: 'الوصفات',
+    recipe: 'وصفة',
+    newRecipe: 'وصفة جديدة',
+    recipesCount: { zero: 'لا توجد وصفات', one: 'وصفة واحدة', two: 'وصفتان', few: '{n} وصفات', many: '{n} وصفة', other: '{n} وصفة' },
+    emptyRecipes: 'احفظ وصفاتك هنا: المكوّنات وطريقة التحضير ورابط فيديو من يوتيوب. اضغط «وصفة جديدة» للبدء.',
+    recipeTitlePh: 'اسم الوصفة',
+    ingredients: 'المكوّنات',
+    ingredientPh: 'مكوّن',
+    addIngredient: 'إضافة مكوّن',
+    method: 'طريقة التحضير',
+    methodPh: 'اكتب خطوات التحضير…',
+    video: 'فيديو يوتيوب',
+    addVideo: 'رابط يوتيوب',
+    videoPh: 'الصق رابط الفيديو هنا',
+    videoInvalid: 'هذا ليس رابط فيديو من يوتيوب.',
+    videoAdded: 'أُضيف الفيديو إلى الملاحظة',
+    removeVideo: 'إزالة الفيديو',
+    playVideo: 'تشغيل الفيديو',
+    openYouTube: 'فتح في يوتيوب',
+    filterVideos: 'فيها فيديو',
+    byDay: 'حسب الأيام',
+    days: 'الأيام',
+    daysTitle: 'أيام الأسبوع',
+    everyDay: 'كل يوم',
+    removeDays: 'إزالة الأيام',
+    todayDay: 'اليوم · {day}',
+    tomorrowDay: 'غدًا · {day}',
+    emptyDays: 'اختر يومًا أو أكثر لأي ملاحظة من زر التقويم، فتظهر هنا مرتبة حسب أيام الأسبوع.',
+    nothingToday: 'لا شيء لليوم.',
+    listSep: '، ',
   },
   en: {
     appName: 'MindSpace',
@@ -258,6 +288,36 @@ const DICT = {
     scSearch: 'Search',
     scClose: 'Close a note',
     noteOptions: 'Note options',
+    recipes: 'Recipes',
+    recipe: 'Recipe',
+    newRecipe: 'New recipe',
+    recipesCount: { zero: 'No recipes', one: '1 recipe', other: '{n} recipes' },
+    emptyRecipes: 'Keep your recipes here: ingredients, method and a YouTube video. Press “New recipe” to start.',
+    recipeTitlePh: 'Recipe name',
+    ingredients: 'Ingredients',
+    ingredientPh: 'Ingredient',
+    addIngredient: 'Add ingredient',
+    method: 'Method',
+    methodPh: 'Write the steps…',
+    video: 'YouTube video',
+    addVideo: 'YouTube link',
+    videoPh: 'Paste the video link here',
+    videoInvalid: 'That isn’t a YouTube video link.',
+    videoAdded: 'Video added to the note',
+    removeVideo: 'Remove video',
+    playVideo: 'Play video',
+    openYouTube: 'Open on YouTube',
+    filterVideos: 'With a video',
+    byDay: 'By day',
+    days: 'Days',
+    daysTitle: 'Days of the week',
+    everyDay: 'Every day',
+    removeDays: 'Remove days',
+    todayDay: 'Today · {day}',
+    tomorrowDay: 'Tomorrow · {day}',
+    emptyDays: 'Pick one or more days for a note with the calendar button and it shows up here, sorted by day of the week.',
+    nothingToday: 'Nothing for today.',
+    listSep: ', ',
   },
 };
 
@@ -342,6 +402,20 @@ export function fmtAgo(ts) {
   if (diff < 3600000) return rtf.format(-Math.round(diff / 60000), 'minute');
   if (diff < 86400000) return rtf.format(-Math.round(diff / 3600000), 'hour');
   return fmtWhen(ts);
+}
+
+/* ---------- days of the week (0 = Sunday, as in Date.getDay) ---------- */
+/** Arabic weeks here start on Saturday; English ones on Monday. */
+export const weekOrder = () => (lang === 'ar' ? [6, 0, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6, 0]);
+export function dayName(d, style = 'long') {
+  // 4 January 2026 was a Sunday.
+  return fmt(`wd-${style}`, () => new Intl.DateTimeFormat(locale(), { weekday: style })).format(new Date(2026, 0, 4 + d));
+}
+/** "Every day", or the days in week order: "Sun, Tue" / "الأحد، الثلاثاء". */
+export function fmtDays(days) {
+  const set = new Set(days || []);
+  if (set.size === 7) return t('everyDay');
+  return weekOrder().filter((d) => set.has(d)).map((d) => dayName(d, lang === 'ar' ? 'long' : 'short')).join(t('listSep'));
 }
 
 /** Loose matching for search: case, Arabic diacritics and letter variants don't matter. */

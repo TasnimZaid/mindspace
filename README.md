@@ -15,6 +15,9 @@ Simple, colorful notes for everyday use at work and at home. The interface is in
 | تثبيت | ثبّت الملاحظات المهمة لتبقى في أعلى الصفحة. |
 | تصنيفات | «العمل» و«المنزل» جاهزان، وأضف ما تشاء من «تعديل التصنيفات». |
 | تذكيرات | لاحقًا اليوم، غدًا، الأسبوع القادم أو أي وقت تختاره. يظهر التذكير داخل الصفحة وكإشعار من المتصفح. |
+| الوصفات | قسم خاص للوصفات: المكوّنات كقائمة تأشير، وطريقة التحضير، ورابط فيديو. |
+| روابط يوتيوب | أضف رابط فيديو لأي ملاحظة أو الصقه مباشرة. تظهر صورة الفيديو على البطاقة ويُشغَّل داخل الملاحظة، ويُملأ العنوان من اسم الفيديو إن كان فارغًا. |
+| حسب الأيام | اختر يومًا أو أكثر من أيام الأسبوع للملاحظة إن احتاجت ذلك، وشاهد أسبوعك مرتبًا بدءًا من اليوم. |
 | صور | أضف صورة إلى أي ملاحظة (تُصغَّر تلقائيًا لتوفير المساحة). |
 | بحث | يبحث في العناوين والنصوص والقوائم والتصنيفات، ويتجاهل الفروق مثل ة/ه وأ/ا والتشكيل. |
 | تصفية وعرض | اعرض القوائم فقط أو التذكيرات أو الصور، بشكل شبكة أو قائمة. |
@@ -24,13 +27,13 @@ Simple, colorful notes for everyday use at work and at home. The interface is in
 
 ## Features
 
-Notes and checklists, nine colors, pinning, labels (Work and Home to start), reminders with browser notifications, images, search that understands Arabic spelling variants, filters, grid and list views, archive, trash (emptied after 30 days), light and dark themes, and a layout that works on phones.
+Notes and checklists, nine colors, pinning, labels (Work and Home to start), reminders with browser notifications, images, a Recipes section (ingredients, method and a video), YouTube links that play inside a note, optional days of the week with a By day view, search that understands Arabic spelling variants, filters, grid and list views, archive, trash (emptied after 30 days), light and dark themes, and a layout that works on phones.
 
 ## الخصوصية · Privacy
 
 لا يوجد خادم ولا حساب. تُحفظ ملاحظاتك في متصفحك على هذا الجهاز فقط. استخدم **الإعدادات ← تصدير نسخة احتياطية** لحفظ نسخة، و**استيراد** لنقلها إلى جهاز آخر.
 
-There is no server and no account. Notes stay in this browser on this device. Use **Settings → Export backup** to keep a copy and **Import backup** to move it to another device.
+There is no server and no account. Notes stay in this browser on this device. When you add a YouTube link, the page loads that video's thumbnail and title from YouTube; the video itself loads only when you press play (from youtube-nocookie.com). Use **Settings → Export backup** to keep a copy and **Import backup** to move it to another device.
 
 ## اختصارات لوحة المفاتيح · Keyboard
 

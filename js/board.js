@@ -1,25 +1,26 @@
 // The notes board: colored cards laid out in balanced columns (masonry).
-import { t, fmtWhen } from './i18n.js';
+import { t, fmtWhen, fmtDays } from './i18n.js';
 import { h, icon, iconBtn, toast } from './ui.js';
 import * as S from './store.js';
 import { imageUrl } from './images.js';
-import { colorPicker, reminderPicker, pickImage } from './pickers.js';
+import { colorPicker, reminderPicker, pickImage, daysPicker } from './pickers.js';
+import { thumbUrl } from './youtube.js';
 
 const GAP = 16;
 const MAX_ITEMS = 8;
 let ro = null;
 let current = null; // { host, grids, view, width }
 
-/** sections: [{ title|null, notes }]. ctx: { view: 'grid'|'list', mode: 'notes'|'archive'|'trash', onOpen(id), onLabel(id) } */
+/** sections: [{ title|null, notes, cls?, hint? }]. ctx: { view: 'grid'|'list', route, mode: 'notes'|'archive'|'trash', onOpen(id, opts), onLabel(id) } */
 export function mountBoard(host, sections, ctx) {
   const grids = [];
-  const nodes = sections.filter((s) => s.notes.length).map((s) => {
+  const nodes = sections.filter((s) => s.notes.length || s.hint).map((s) => {
+    const head = s.title ? h('h2', { class: `sec-title${s.cls ? ` ${s.cls}` : ''}` }, s.title) : null;
+    if (!s.notes.length) return h('section', { class: 'sec', 'aria-label': s.title || null }, head, h('p', { class: 'hint sec-hint' }, s.hint));
     const grid = h('div', { class: 'masonry' });
     grid._cards = s.notes.map((n) => card(n, ctx));
     grids.push(grid);
-    return h('section', { class: 'sec', 'aria-label': s.title || null },
-      s.title ? h('h2', { class: 'sec-title' }, s.title) : null,
-      grid);
+    return h('section', { class: 'sec', 'aria-label': s.title || null }, head, grid);
   });
   host.replaceChildren(...nodes);
   current = { host, grids, view: ctx.view, width: -1 };
@@ -58,8 +59,9 @@ function layout(force) {
 /* ---------- a card ---------- */
 function card(n, ctx) {
   const inTrash = ctx.mode === 'trash';
+  const recipe = S.isRecipe(n);
   const el = h('article', {
-    class: `card c-${n.color}${n.pinned ? ' is-pinned' : ''}`,
+    class: `card c-${n.color}${n.pinned ? ' is-pinned' : ''}${recipe ? ' recipe' : ''}`,
     tabindex: '0',
     'aria-label': n.title || t('untitled'),
     dataset: { id: n.id },
@@ -69,15 +71,36 @@ function card(n, ctx) {
     const img = h('img', { class: 'card-img', alt: '', loading: 'lazy', style: { aspectRatio: `${n.imageW || 4} / ${n.imageH || 3}` } });
     imageUrl(n.imageId).then((u) => { if (u) img.src = u; });
     el.append(img);
+  } else if (n.video) {
+    // The thumbnail stands in for the video until the note is opened.
+    el.append(h('div', { class: 'card-video' },
+      h('img', { src: thumbUrl(n.video), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }),
+      inTrash ? null : h('button', { type: 'button', class: 'play', 'aria-label': `${t('playVideo')}: ${n.videoTitle || n.title || t('video')}`, onClick: () => ctx.onOpen(n.id, { play: true }) }, icon('play', 22))));
   }
 
   const body = h('div', { class: 'card-body' });
   if (n.title) body.append(h('h3', { class: 'card-title', dir: 'auto' }, n.title));
-  if (n.text) body.append(h('p', { class: 'card-text', dir: 'auto' }, n.text));
-  if (n.items?.length) body.append(checklist(n, inTrash));
+  const text = n.text ? h('p', { class: 'card-text', dir: 'auto' }, n.text) : null;
+  // A recipe shows its ingredients first and a glimpse of the method after them.
+  if (recipe) body.append(...[n.items?.length ? checklist(n, inTrash, 6) : null, text].filter(Boolean));
+  else body.append(...[text, n.items?.length ? checklist(n, inTrash) : null].filter(Boolean));
   if (S.isEmpty(n)) body.append(h('p', { class: 'card-empty' }, t('emptyNote')));
 
   const badges = h('div', { class: 'badges' });
+  if (recipe && ctx.route !== 'recipes') badges.append(h('span', { class: 'badge kind' }, icon('recipe', 14), t('recipe')));
+  if (n.video && n.imageId) {
+    badges.append(h('button', { type: 'button', class: 'badge', disabled: inTrash, onClick: () => ctx.onOpen(n.id, { play: true }) }, icon('video', 14), t('video')));
+  }
+  if (n.days?.length) {
+    const today = n.days.includes(new Date().getDay());
+    badges.append(h('button', {
+      type: 'button',
+      class: `badge days${today ? ' today' : ''}`,
+      disabled: inTrash,
+      'aria-label': `${t('days')}: ${fmtDays(n.days)}`,
+      onClick: (e) => daysPicker(e.currentTarget, n.days, (days) => S.updateNote(n.id, { days }, { touch: false })),
+    }, icon('calendar', 14), fmtDays(n.days)));
+  }
   if (n.reminder) {
     const past = n.reminder <= Date.now();
     badges.append(h('button', {
@@ -109,7 +132,7 @@ function card(n, ctx) {
       toast(t('trashedReadonly'), { action: t('restoreNote'), onAction: () => restore(n.id) });
       return;
     }
-    ctx.onOpen(n.id, el);
+    ctx.onOpen(n.id);
   });
   el.addEventListener('keydown', (e) => {
     if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
@@ -119,10 +142,10 @@ function card(n, ctx) {
   return el;
 }
 
-function checklist(n, readOnly) {
+function checklist(n, readOnly, max = MAX_ITEMS) {
   const open = n.items.filter((i) => !i.done);
   const done = n.items.filter((i) => i.done);
-  const shown = [...open, ...done].slice(0, MAX_ITEMS);
+  const shown = [...open, ...done].slice(0, max);
   const ul = h('ul', { class: 'card-list' },
     shown.map((it) => h('li', { class: it.done ? 'done' : '' },
       h('button', {

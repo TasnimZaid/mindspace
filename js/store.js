@@ -54,6 +54,7 @@ export function load(lang) {
   }
   state.labels ||= DEFAULT_LABELS();
   state.settings = { ...DEFAULT_SETTINGS, ...state.settings };
+  for (const n of state.notes) fillDefaults(n);
   purgeTrash();
   return state;
 }
@@ -138,7 +139,18 @@ export function setSetting(key, value) {
 export const notes = () => state.notes;
 export const getNote = (id) => state.notes.find((n) => n.id === id);
 
-export const isEmpty = (n) => !n.title.trim() && !n.text.trim() && !(n.items || []).some((i) => i.text.trim()) && !n.imageId;
+export const isEmpty = (n) => !n.title.trim() && !n.text.trim() && !(n.items || []).some((i) => i.text.trim()) && !n.imageId && !n.video;
+export const isRecipe = (n) => n.kind === 'recipe';
+
+/** Fields added after the first release of this version: kind, video, days. */
+const EXTRA = () => ({ kind: 'note', video: null, videoStart: null, videoTitle: '', days: [] });
+function fillDefaults(n) {
+  for (const [k, v] of Object.entries(EXTRA())) if (n[k] === undefined) n[k] = v;
+  if (!Array.isArray(n.days)) n.days = [];
+  n.days = [...new Set(n.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))];
+  if (n.kind !== 'recipe') n.kind = 'note';
+  return n;
+}
 
 export function createNote(data = {}) {
   const now = Date.now();
@@ -155,10 +167,12 @@ export function createNote(data = {}) {
     reminder: null,
     reminderFired: false,
     imageId: null,
+    ...EXTRA(),
     createdAt: now,
     updatedAt: now,
     ...data,
   };
+  fillDefaults(n);
   state.notes.push(n);
   emit();
   return n;
@@ -250,7 +264,7 @@ export function replaceAll(data) {
   const base = { text: '', items: null, color: 'default', labels: [], pinned: false, archived: false, trashedAt: null, reminder: null, reminderFired: false, imageId: null, createdAt: Date.now(), updatedAt: Date.now() };
   state = {
     version: 2,
-    notes: data.notes.map((n) => ({ ...base, ...n, color: COLORS.includes(n.color) ? n.color : 'default' })),
+    notes: data.notes.map((n) => fillDefaults({ ...base, ...n, color: COLORS.includes(n.color) ? n.color : 'default' })),
     labels: Array.isArray(data.labels) ? data.labels : DEFAULT_LABELS(),
     settings: { ...keepSettings },
   };
