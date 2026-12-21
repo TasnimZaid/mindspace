@@ -1,45 +1,45 @@
 # MindSpace
 
-A second brain that runs in your browser. Write notes, link them like a mind map, move ideas from "idea" to "done", and find anything again by asking in plain words.
+ملاحظات ملوّنة وبسيطة للاستخدام اليومي في العمل والمنزل. اكتب ملاحظة أو قائمة مهام، لوّنها، صنّفها، وضع تذكيرًا عليها. الواجهة بالعربية افتراضيًا، والإنجليزية متاحة من الإعدادات.
 
-MindSpace combines three ideas:
+Simple, colorful notes for everyday use at work and at home. The interface is in Arabic (right to left) by default; English is one click away in Settings.
 
-- **MindSpace**: connect notes visually. Type `[[` to link a note, then explore everything on the knowledge graph.
-- **IdeaFlow**: capture an idea in one line, shape it, turn it into tasks, and track it through Idea → Shaping → Doing → Done.
-- **Recall**: search with questions like *"what was that idea I wrote last month?"*. Dates, stages and #tags in your question are understood.
+**Open it:** <https://tasnimzaid.github.io/mindspace/>
 
-## Features
+## الميزات
 
 | | |
 |---|---|
-| Rich-text editor | Headings, lists, checklists, quotes, code, highlights. Markdown shortcuts (`# `, `- `, `[] `, `> `). |
-| Workspaces and collections | Keep separate spaces (for example "My mind" and "Study"), each with colored collections. |
-| Smart connections | Suggests notes that talk about the same things, with the shared words shown. One click links them. |
-| Knowledge graph | Force-directed map of notes, links and suggested links. Drag, zoom, filter by collection. |
-| Flow board | Drag notes between stages. Each card shows task progress. |
-| Tasks | Every checklist item from every note in one list. Ticking it here ticks it in the note. |
-| Note timeline | Writing heatmap, growth of notes and links over time (with a table view), and notes by month. |
-| Version history | Every note keeps its earlier versions. Preview and restore any of them. |
-| Daily recall | Resurfaces an older note each day so good ideas don't get lost. |
-| Voice to notes | Dictate into a note (Web Speech API, in browsers that support it). |
-| Focus mode | Hides everything but the page. `Ctrl Shift F`, `Esc` to leave. |
-| Smart reminders | Set a reminder on a note; it appears on Today and as a browser notification. |
-| Private vault | Lock a note with a passphrase. It is encrypted in the browser (PBKDF2 + AES-GCM); the passphrase is never stored. |
-| Assistant | Summarize, expand an idea, suggest tags and find tasks. Works offline; with your own Claude API key it writes richer results and answers questions across your notes. |
-| Arabic and RTL | Notes, titles and search work in Arabic and other right-to-left languages. |
+| ملاحظات وقوائم مهام | اكتب نصًا عاديًا أو حوّل الملاحظة إلى قائمة مهام بخانات تأشير. اضغط Enter لعنصر جديد. |
+| ألوان | تسعة ألوان هادئة لتمييز الملاحظات بنظرة واحدة. |
+| تثبيت | ثبّت الملاحظات المهمة لتبقى في أعلى الصفحة. |
+| تصنيفات | «العمل» و«المنزل» جاهزان، وأضف ما تشاء من «تعديل التصنيفات». |
+| تذكيرات | لاحقًا اليوم، غدًا، الأسبوع القادم أو أي وقت تختاره. يظهر التذكير داخل الصفحة وكإشعار من المتصفح. |
+| صور | أضف صورة إلى أي ملاحظة (تُصغَّر تلقائيًا لتوفير المساحة). |
+| بحث | يبحث في العناوين والنصوص والقوائم والتصنيفات، ويتجاهل الفروق مثل ة/ه وأ/ا والتشكيل. |
+| تصفية وعرض | اعرض القوائم فقط أو التذكيرات أو الصور، بشكل شبكة أو قائمة. |
+| أرشيف وسلة محذوفات | الأرشفة تُخفي الملاحظة دون حذفها، والمحذوفات تُمسح نهائيًا بعد 30 يومًا. |
+| وضع داكن | حسب الجهاز أو فاتح أو داكن. |
+| هاتف وحاسوب | تصميم يناسب الشاشات الصغيرة والكبيرة. |
 
-## Privacy
+## Features
 
-There is no server and no account. Notes are saved in your browser's local storage on this device only. Use **Settings → Export backup** to save a copy, and **Import** to restore it on another device or browser.
+Notes and checklists, nine colors, pinning, labels (Work and Home to start), reminders with browser notifications, images, search that understands Arabic spelling variants, filters, grid and list views, archive, trash (emptied after 30 days), light and dark themes, and a layout that works on phones.
 
-## Using Claude (optional)
+## الخصوصية · Privacy
 
-The assistant works without a key using simple built-in methods. For better summaries, idea expansion and answers across your notes, add a Claude API key in **Settings**:
+لا يوجد خادم ولا حساب. تُحفظ ملاحظاتك في متصفحك على هذا الجهاز فقط. استخدم **الإعدادات ← تصدير نسخة احتياطية** لحفظ نسخة، و**استيراد** لنقلها إلى جهاز آخر.
 
-1. Create a key at [console.anthropic.com](https://console.anthropic.com/settings/keys). A separate workspace with a spending limit is a good idea.
-2. Paste it in Settings and press **Test key**.
+There is no server and no account. Notes stay in this browser on this device. Use **Settings → Export backup** to keep a copy and **Import backup** to move it to another device.
 
-The key is kept in this browser only and sent only to `api.anthropic.com`. Anyone who uses this browser profile can read it, so remove it when you're done on a shared computer.
+## اختصارات لوحة المفاتيح · Keyboard
+
+| Keys | Action |
+|---|---|
+| `N` | ملاحظة جديدة · New note |
+| `/` | البحث · Search |
+| `Esc` | إغلاق الملاحظة · Close the note |
+| `Ctrl Enter` | حفظ وإغلاق · Save and close |
 
 ## Run it locally
 
@@ -49,21 +49,13 @@ It is a static site with no build step. Serve the folder with any static server,
 python -m http.server 8000
 ```
 
-Then open <http://localhost:8000>. (Opening `index.html` straight from disk won't work, because browsers block ES modules on `file://`.)
-
-## Keyboard
-
-| Keys | Action |
-|---|---|
-| `Ctrl K` / `⌘ K` | Search or ask |
-| `Alt N` | New note |
-| `/` | Search |
-| `[[` | Link a note |
-| `Ctrl Shift F` | Focus mode |
+Then open <http://localhost:8000>. Opening `index.html` straight from disk won't work, because browsers block JavaScript modules on `file://`.
 
 ## Built with
 
-Plain HTML, CSS and JavaScript modules. Fonts: Instrument Sans and Newsreader (with IBM Plex Sans Arabic and Noto Naskh Arabic). The optional assistant uses the official Anthropic TypeScript SDK, loaded from esm.sh.
+Plain HTML, CSS and JavaScript modules. Notes are kept in `localStorage` and images in IndexedDB. Fonts: IBM Plex Sans Arabic and Inter.
+
+Notes written in the first version of MindSpace are carried over automatically the first time this version opens.
 
 Made with the help of Claude.
 

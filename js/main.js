@@ -1,457 +1,458 @@
-// App shell: sidebar, routing, theme, settings, keyboard shortcuts and reminders.
+// MindSpace: simple colorful notes for work and home. Arabic first, English available.
+import { t, tn, setLang, getLang, LANGS, clockParts, normalize } from './i18n.js';
+import * as S from './store.js';
+import { h, icon, iconBtn, toast, menu, modal, confirmDialog, download, debounce, $ } from './ui.js';
+import { mountBoard } from './board.js';
+import { openEditor, editorOpen } from './editor.js';
+import { exportImages, importImages } from './images.js';
 
-import { $, h, icon, relTime, debounce, toast, modal, confirmDialog, popMenu, download, modKey, DAY } from './util.js';
-import {
-  load, on, settings, setSetting, workspaces, currentWorkspace, switchWorkspace, createWorkspace, renameWorkspace, deleteWorkspace,
-  collections, createCollection, renameCollection, deleteCollection, collectionColor, notesInWorkspace, createNote, getNote,
-  getState, replaceAll, resetToDemo, allTasks, parseNote,
-} from './store.js';
-import { go, openNote, currentRoute } from './nav.js';
-import { renderNote } from './editor.js';
-import { renderToday, renderFlow, renderTasks, renderTimeline, renderGraph } from './views.js';
-import { openPalette } from './search.js';
-import { MODELS, testKey } from './ai.js';
-import { forgetAll } from './vault.js';
+/* ---------- boot ---------- */
+setLang(document.documentElement.lang === 'en' ? 'en' : 'ar');
+S.load(getLang());
+setLang(S.settings().lang);
+S.onStorageError(() => toast(t('storageFull'), { ms: 9000 }));
 
-load();
-
+const ui = { query: '', filter: 'all' };
 const app = $('#app');
 const sidebar = $('#sidebar');
-const main = $('#main');
-let cleanup = () => {};
-let selectedCollection = sessionStorage.getItem('ms.col') || 'all';
+const panel = $('#panel');
+let searchInput;
+let clockEl;
+let bellBtn;
+let contentEl;
 
-/* ---------------- theme ---------------- */
-const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+/* ---------- theme ---------- */
+const darkMq = matchMedia('(prefers-color-scheme: dark)');
 function applyTheme() {
-  const t = settings().theme;
-  const dark = t === 'dark' || (t === 'system' && darkQuery.matches);
+  const pref = S.settings().theme;
+  const dark = pref === 'dark' || (pref === 'system' && darkMq.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.documentElement.classList.toggle('is-dark', dark);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1b1f29' : '#eceef2');
-  window.dispatchEvent(new Event('ms:theme'));
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0f1318' : '#eef0f3');
 }
-darkQuery.addEventListener('change', () => settings().theme === 'system' && applyTheme());
+darkMq.addEventListener('change', applyTheme);
 applyTheme();
 
-/* ---------------- palette ---------------- */
-const commands = () => [
-  { label: 'New note', icon: 'plus', hint: 'Alt N', run: newNote },
-  { label: 'Go to Today', icon: 'today', run: () => go('/today') },
-  { label: 'Open graph', icon: 'graph', run: () => go('/graph') },
-  { label: 'Open flow board', icon: 'flow', run: () => go('/flow') },
-  { label: 'Open tasks', icon: 'tasks', run: () => go('/tasks') },
-  { label: 'Open timeline', icon: 'timeline', run: () => go('/timeline') },
-  { label: 'Settings', icon: 'settings', run: openSettings },
-];
-const palette = (initial = '') => openPalette({ commands: commands(), onOpenNote: (id, q) => openNote(id, q), initial });
-window.addEventListener('ms:palette', (e) => palette(e.detail || ''));
-
-function newNote() {
-  const col = selectedCollection !== 'all' && collections().some((c) => c.id === selectedCollection) ? selectedCollection : null;
-  const n = createNote({ title: '', html: '', collectionId: col });
-  openNote(n.id);
-}
-
-/* ---------------- routing ---------------- */
+/* ---------- routing ---------- */
 function route() {
-  cleanup();
-  cleanup = () => {};
-  app.classList.remove('nav-open');
-  const { view, id } = currentRoute();
-  document.body.dataset.view = view;
-  if (view === 'note' && id) {
-    const n = getNote(id);
-    if (n && n.workspaceId !== currentWorkspace().id) switchWorkspace(n.workspaceId);
-    cleanup = renderNote(main, id, { onPalette: palette });
-    if (n) {
-      settings().lastNoteId = id;
-      document.title = `${n.title || 'Untitled'} | MindSpace`;
-    }
-  } else if (view === 'graph') {
-    cleanup = renderGraph(main, { currentNoteId: settings().lastNoteId });
-    document.title = 'Graph | MindSpace';
-  } else if (view === 'flow') {
-    cleanup = renderFlow(main);
-    document.title = 'Flow | MindSpace';
-  } else if (view === 'tasks') {
-    cleanup = renderTasks(main);
-    document.title = 'Tasks | MindSpace';
-  } else if (view === 'timeline') {
-    cleanup = renderTimeline(main);
-    document.title = 'Timeline | MindSpace';
-  } else {
-    cleanup = renderToday(main, { onPalette: palette });
-    document.title = 'MindSpace';
+  const [view = 'all', id] = location.hash.replace(/^#\/?/, '').split('/');
+  if (view === 'label' && S.getLabel(decodeURIComponent(id || ''))) return { view, id: decodeURIComponent(id) };
+  if (['reminders', 'archive', 'trash'].includes(view)) return { view };
+  return { view: 'all' };
+}
+const go = (hash) => {
+  if (location.hash === hash) render();
+  else location.hash = hash;
+};
+window.addEventListener('hashchange', () => {
+  closeDrawer();
+  render();
+  panel.scrollTop = 0;
+});
+
+/* ---------- which notes ---------- */
+function matches(n, q) {
+  if (!q) return true;
+  const hay = normalize([n.title, n.text, ...(n.items || []).map((i) => i.text), ...n.labels.map((id) => S.labelName(S.getLabel(id)))].join(' '));
+  return q.split(/\s+/).every((w) => hay.includes(w));
+}
+function visible(r) {
+  const all = S.notes();
+  let list;
+  if (r.view === 'trash') list = all.filter((n) => n.trashedAt);
+  else if (r.view === 'archive') list = all.filter((n) => !n.trashedAt && n.archived);
+  else if (r.view === 'reminders') list = all.filter((n) => !n.trashedAt && n.reminder);
+  else if (r.view === 'label') list = all.filter((n) => !n.trashedAt && !n.archived && n.labels.includes(r.id));
+  else list = all.filter((n) => !n.trashedAt && !n.archived);
+  const q = normalize(ui.query.trim());
+  list = list.filter((n) => matches(n, q));
+  if (ui.filter === 'lists') list = list.filter((n) => n.items?.length);
+  if (ui.filter === 'reminders') list = list.filter((n) => n.reminder);
+  if (ui.filter === 'images') list = list.filter((n) => n.imageId);
+  return list.sort((a, b) => b.createdAt - a.createdAt);
+}
+function sections(r, list) {
+  if (r.view === 'reminders') {
+    const now = Date.now();
+    const up = list.filter((n) => n.reminder > now).sort((a, b) => a.reminder - b.reminder);
+    const past = list.filter((n) => n.reminder <= now).sort((a, b) => b.reminder - a.reminder);
+    return [{ title: up.length && past.length ? t('upcoming') : null, notes: up }, { title: past.length ? t('past') : null, notes: past }];
   }
-  renderSidebar();
-  if (view !== 'note') main.focus({ preventScroll: true });
+  if (r.view === 'all' || r.view === 'label') {
+    const pinned = list.filter((n) => n.pinned);
+    const rest = list.filter((n) => !n.pinned);
+    return [{ title: pinned.length ? t('pinned') : null, notes: pinned }, { title: pinned.length && rest.length ? t('others') : null, notes: rest }];
+  }
+  return [{ title: null, notes: list }];
 }
-window.addEventListener('hashchange', route);
+const viewInfo = (r) => ({
+  all: { title: t('allNotes'), mark: 'lilac', empty: t('emptyAll') },
+  reminders: { title: t('reminders'), mark: 'sand', empty: t('emptyReminders') },
+  archive: { title: t('archive'), mark: 'gray', empty: t('emptyArchive') },
+  trash: { title: t('trash'), mark: 'coral', empty: t('emptyTrash') },
+  label: { title: S.labelName(S.getLabel(r.id)), mark: 'blue', empty: t('emptyLabel') },
+}[r.view]);
 
-/* ---------------- sidebar ---------------- */
-function navItem(path, label, ic, count) {
-  const active = currentRoute().view === path.slice(1);
-  return h('a', { class: `sb-nav-item${active ? ' active' : ''}`, href: `#${path}`, 'aria-current': active ? 'page' : null },
-    icon(ic, 18), h('span', {}, label), count ? h('span', { class: 'count' }, String(count)) : null);
-}
-
-function promptDialog({ title, label, value = '', confirm = 'Save' }) {
-  return new Promise((resolve) => {
-    let result = null;
-    const input = h('input', { class: 'field', value, dir: 'auto' });
-    const submit = () => {
-      if (!input.value.trim()) return;
-      result = input.value.trim();
-      close();
-    };
-    input.addEventListener('keydown', (e) => e.key === 'Enter' && submit());
-    const { close } = modal({
-      title,
-      body: h('label', { class: 'field-label' }, label, input),
-      actions: [h('button', { class: 'btn', onClick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', onClick: submit }, confirm)],
-      onClose: () => resolve(result),
-    });
-    setTimeout(() => input.select(), 30);
-  });
-}
-
-function workspaceMenu(anchor) {
-  const ws = currentWorkspace();
-  popMenu(anchor, [
-    { label: 'New workspace…', icon: 'plus', onClick: async () => {
-      const name = await promptDialog({ title: 'New workspace', label: 'Name', confirm: 'Create workspace' });
-      if (name) {
-        createWorkspace(name);
-        selectedCollection = 'all';
-        go('/today');
-        route();
-      }
-    } },
-    { label: 'Rename workspace…', icon: 'note', onClick: async () => {
-      const name = await promptDialog({ title: 'Rename workspace', label: 'Name', value: ws.name });
-      if (name) renameWorkspace(ws.id, name);
-    } },
-    workspaces().length > 1 ? 'sep' : null,
-    workspaces().length > 1 ? { label: 'Delete workspace…', icon: 'trash', danger: true, onClick: async () => {
-      const count = notesInWorkspace(ws.id).length;
-      const ok = await confirmDialog({ title: `Delete “${ws.name}”?`, message: `This deletes the workspace, its collections and ${count} ${count === 1 ? 'note' : 'notes'}. Export a backup first if you might need them.`, confirm: 'Delete workspace', danger: true });
-      if (ok) {
-        deleteWorkspace(ws.id);
-        go('/today');
-        route();
-      }
-    } } : null,
-  ].filter(Boolean));
-}
-
-function collectionMenu(anchor, c) {
-  popMenu(anchor, [
-    { label: 'Rename…', icon: 'note', onClick: async () => {
-      const name = await promptDialog({ title: 'Rename collection', label: 'Name', value: c.name });
-      if (name) renameCollection(c.id, name);
-    } },
-    { label: 'Delete collection', icon: 'trash', danger: true, onClick: async () => {
-      const ok = await confirmDialog({ title: `Delete “${c.name}”?`, message: 'Its notes are kept and moved out of the collection.', confirm: 'Delete collection', danger: true });
-      if (ok) {
-        deleteCollection(c.id);
-        if (selectedCollection === c.id) selectedCollection = 'all';
-      }
-    } },
-  ]);
-}
-
+/* ---------- sidebar ---------- */
 function renderSidebar() {
-  const ws = currentWorkspace();
-  const notes = notesInWorkspace();
-  const cols = collections();
-  if (selectedCollection !== 'all' && selectedCollection !== 'none' && !cols.some((c) => c.id === selectedCollection)) selectedCollection = 'all';
-  const openTasks = allTasks().filter((t) => !t.done).length;
-  const { view, id } = currentRoute();
-
-  const wsSelect = h('select', { class: 'ws-select', 'aria-label': 'Workspace' }, workspaces().map((w) => h('option', { value: w.id, selected: w.id === ws.id }, w.name)));
-  wsSelect.addEventListener('change', () => {
-    switchWorkspace(wsSelect.value);
-    selectedCollection = 'all';
-    if (currentRoute().view === 'note') go('/today');
-    else route();
-  });
-
-  const colBtn = (key, label, count, color, c) =>
-    h('div', { class: `sb-col${selectedCollection === key ? ' active' : ''}` },
-      h('button', { class: 'sb-col-btn', 'aria-pressed': String(selectedCollection === key), onClick: () => {
-        selectedCollection = key;
-        sessionStorage.setItem('ms.col', key);
-        renderSidebar();
-      } },
-      color ? h('span', { class: 'dot', style: { background: color } }) : icon('note', 15),
-      h('span', { class: 'sb-col-name', dir: 'auto' }, label),
-      h('span', { class: 'count' }, String(count))),
-      c ? h('button', { class: 'icon-btn tiny sb-col-more', 'aria-label': `${c.name} options`, onClick: (e) => collectionMenu(e.currentTarget, c) }, icon('more', 15)) : null);
-
-  const shown = notes
-    .filter((n) => selectedCollection === 'all' || (selectedCollection === 'none' ? !n.collectionId : n.collectionId === selectedCollection))
-    .sort((a, b) => (b.pinned - a.pinned) || b.updatedAt - a.updatedAt);
-  const noneCount = notes.filter((n) => !n.collectionId).length;
-
-  sidebar.replaceChildren(
-    h('div', { class: 'sb-top' },
-      h('a', { class: 'brand', href: '#/today', 'aria-label': 'MindSpace, go to Today' },
-        h('span', { class: 'brand-mark', html: '<svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M9 21.5 15.5 10l7.5 9" fill="none" stroke="var(--paper)" stroke-width="2" stroke-linecap="round"/><circle cx="9" cy="21.5" r="3" fill="var(--hl-solid)"/><circle cx="15.5" cy="10" r="3" fill="var(--paper)"/><circle cx="23" cy="19" r="3" fill="var(--paper)"/></svg>' }),
-        h('span', { class: 'brand-name' }, 'MindSpace')),
-      h('button', { class: 'icon-btn only-mobile', 'aria-label': 'Close menu', onClick: () => app.classList.remove('nav-open') }, icon('x'))),
-    h('button', { class: 'sb-search', onClick: () => palette() }, icon('search', 17), h('span', {}, 'Search or ask'), h('kbd', {}, `${modKey} K`)),
-    h('button', { class: 'sb-new', onClick: newNote }, icon('plus', 17), h('span', {}, 'New note'), h('kbd', {}, 'Alt N')),
-    h('nav', { class: 'sb-nav', 'aria-label': 'Views' },
-      navItem('/today', 'Today', 'today'),
-      navItem('/graph', 'Graph', 'graph'),
-      navItem('/flow', 'Flow', 'flow'),
-      navItem('/tasks', 'Tasks', 'tasks', openTasks),
-      navItem('/timeline', 'Timeline', 'timeline')),
-    h('div', { class: 'sb-ws' },
-      wsSelect,
-      h('button', { class: 'icon-btn', 'aria-label': 'Workspace options', onClick: (e) => workspaceMenu(e.currentTarget) }, icon('more', 16))),
-    h('div', { class: 'sb-section' },
-      h('div', { class: 'sb-section-head' },
-        h('h2', {}, 'Collections'),
-        h('button', { class: 'icon-btn tiny', 'aria-label': 'New collection', title: 'New collection', onClick: async () => {
-          const name = await promptDialog({ title: 'New collection', label: 'Name', confirm: 'Create collection' });
-          if (name) {
-            const c = createCollection(name);
-            selectedCollection = c.id;
-            renderSidebar();
-          }
-        } }, icon('plus', 15))),
-      colBtn('all', 'All notes', notes.length),
-      cols.map((c) => colBtn(c.id, c.name, notes.filter((n) => n.collectionId === c.id).length, collectionColor(c.id), c)),
-      noneCount ? colBtn('none', 'Not in a collection', noneCount) : null),
-    h('div', { class: 'sb-notes', role: 'list', 'aria-label': 'Notes' },
-      shown.length
-        ? shown.map((n) => {
-            const active = view === 'note' && id === n.id;
-            return h('a', { class: `sb-note${active ? ' active' : ''}`, href: `#/note/${n.id}`, role: 'listitem', 'aria-current': active ? 'page' : null },
-              h('span', { class: 'sb-note-title', dir: 'auto' }, n.pinned ? icon('pin', 13) : null, n.locked ? icon('lock', 13) : null, n.title || 'Untitled'),
-              h('span', { class: 'sb-note-meta' }, relTime(n.updatedAt)));
-          })
-        : h('p', { class: 'sb-empty' }, 'No notes here yet.')),
-    h('div', { class: 'sb-foot' },
-      h('button', { class: 'sb-foot-btn', onClick: openSettings }, icon('settings', 17), h('span', {}, 'Settings')),
-      h('button', {
-        class: 'icon-btn', 'aria-label': 'Switch light or dark theme', title: 'Light or dark',
-        onClick: () => {
-          const dark = document.documentElement.dataset.theme === 'dark';
-          setSetting('theme', dark ? 'light' : 'dark');
-          applyTheme();
-          if (currentRoute().view !== 'note') route();
-          else renderSidebar();
-        },
-      }, icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 17))),
-  );
-  sidebar.querySelector('.sb-note.active')?.scrollIntoView({ block: 'nearest' });
-}
-
-/* ---------------- settings ---------------- */
-function openSettings() {
-  const s = settings();
-  const seg = (name, value, options, onChange) =>
-    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': name },
-      options.map(([v, label]) => h('button', {
-        role: 'radio', 'aria-checked': String(v === value), type: 'button',
-        onClick: (e) => {
-          e.currentTarget.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', 'false'));
-          e.currentTarget.setAttribute('aria-checked', 'true');
-          onChange(v);
-        },
-      }, label)));
-
-  const key = h('input', { class: 'field', type: 'password', value: s.aiKey, placeholder: 'sk-ant-…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Claude API key' });
-  const showKey = h('button', { class: 'btn small', type: 'button', onClick: () => {
-    key.type = key.type === 'password' ? 'text' : 'password';
-    showKey.textContent = key.type === 'password' ? 'Show' : 'Hide';
-  } }, 'Show');
-  const model = h('select', { class: 'field' }, MODELS.map((m) => h('option', { value: m.id, selected: m.id === s.aiModel }, m.label)));
-  const keyStatus = h('p', { class: 'small', 'aria-live': 'polite' });
-  const lang = h('select', { class: 'field' },
-    [['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['ar-JO', 'Arabic (Jordan)'], ['ar-SA', 'Arabic (Saudi Arabia)'], ['ar-EG', 'Arabic (Egypt)'], ['fr-FR', 'French'], ['es-ES', 'Spanish'], ['de-DE', 'German']]
-      .map(([v, l]) => h('option', { value: v, selected: v === s.dictationLang }, l)));
-
-  const saveAi = () => {
-    setSetting('aiKey', key.value.trim());
-    setSetting('aiModel', model.value);
+  const r = route();
+  const live = S.notes().filter((n) => !n.trashedAt);
+  const count = {
+    all: live.filter((n) => !n.archived).length,
+    reminders: live.filter((n) => n.reminder && n.reminder > Date.now()).length,
   };
-  key.addEventListener('change', saveAi);
-  model.addEventListener('change', saveAi);
-  lang.addEventListener('change', () => setSetting('dictationLang', lang.value));
-
-  const fileInput = h('input', { type: 'file', accept: 'application/json,.json', hidden: true });
-  fileInput.addEventListener('change', async () => {
-    const f = fileInput.files[0];
-    if (!f) return;
-    try {
-      const data = JSON.parse(await f.text());
-      if (data?.version !== 1 || !Array.isArray(data.notes) || !Array.isArray(data.workspaces) || !data.workspaces.length) throw new Error('Not a MindSpace backup');
-      const ok = await confirmDialog({ title: 'Replace your notes with this backup?', message: `The backup has ${data.notes.length} notes in ${data.workspaces.length} ${data.workspaces.length === 1 ? 'workspace' : 'workspaces'}. Your current notes will be replaced.`, confirm: 'Replace notes', danger: true });
-      if (!ok) return;
-      data.settings = { ...data.settings, aiKey: settings().aiKey };
-      forgetAll();
-      replaceAll(data);
-      close();
-      go('/today');
-      route();
-      toast(`Imported ${data.notes.length} notes`);
-    } catch (e) {
-      toast(`That file couldn’t be imported: ${e.message}`);
-    }
-  });
-
-  const { close } = modal({
-    title: 'Settings',
-    wide: true,
-    body: h('div', { class: 'settings' },
-      h('section', {},
-        h('h3', {}, 'Appearance'),
-        seg('Theme', s.theme, [['system', 'Match system'], ['light', 'Light'], ['dark', 'Dark']], (v) => {
-          setSetting('theme', v);
-          applyTheme();
-          renderSidebar();
-        })),
-      h('section', {},
-        h('h3', {}, 'Claude assistant'),
-        h('p', { class: 'muted small' }, 'Optional. Without a key, the assistant runs offline in your browser. With your own Claude API key it writes summaries, expands ideas and answers questions across your notes.'),
-        h('label', { class: 'field-label' }, 'API key', h('div', { class: 'row' }, key, showKey)),
-        h('label', { class: 'field-label' }, 'Model', model),
-        h('div', { class: 'row' },
-          h('button', { class: 'btn', type: 'button', onClick: async () => {
-            saveAi();
-            if (!key.value.trim()) {
-              keyStatus.textContent = 'Paste a key first.';
-              return;
-            }
-            keyStatus.textContent = 'Checking…';
-            const r = await testKey();
-            keyStatus.textContent = r.ok ? 'Connected. The assistant will use Claude.' : r.error;
-            keyStatus.className = `small ${r.ok ? 'ok' : 'error'}`;
-          } }, 'Test key'),
-          h('a', { class: 'btn ghost', href: 'https://console.anthropic.com/settings/keys', target: '_blank', rel: 'noopener noreferrer' }, 'Get a key')),
-        keyStatus,
-        h('p', { class: 'muted small' }, 'The key is saved only in this browser and sent only to api.anthropic.com. Anyone using this browser profile can read it. Create a key in a separate workspace with a spending limit, and remove it here when you’re done.')),
-      h('section', {},
-        h('h3', {}, 'Dictation'),
-        h('label', { class: 'field-label' }, 'Language for voice notes', lang)),
-      h('section', {},
-        h('h3', {}, 'Your data'),
-        h('p', { class: 'muted small' }, 'Notes live in this browser’s storage, not on a server. Export a backup now and then, and before clearing your browser data.'),
-        h('div', { class: 'row wrap' },
-          h('button', { class: 'btn', onClick: () => {
-            const data = JSON.parse(JSON.stringify(getState()));
-            data.settings.aiKey = '';
-            download(`mindspace-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2));
-          } }, icon('download', 16), 'Export backup'),
-          h('button', { class: 'btn', onClick: () => fileInput.click() }, 'Import backup'),
-          fileInput),
-        h('div', { class: 'row wrap danger-zone' },
-          h('button', { class: 'btn', onClick: async () => {
-            const ok = await confirmDialog({ title: 'Restore the demo notes?', message: 'This replaces all your notes with the starter guide and examples.', confirm: 'Restore demo', danger: true });
-            if (ok) {
-              forgetAll();
-              resetToDemo();
-              close();
-              go('/today');
-              route();
-            }
-          } }, 'Restore demo notes'),
-          h('button', { class: 'btn danger', onClick: async () => {
-            const ok = await confirmDialog({ title: 'Start with an empty space?', message: 'This deletes every note, collection and workspace in this browser. It can’t be undone unless you exported a backup.', confirm: 'Delete everything', danger: true });
-            if (ok) {
-              forgetAll();
-              replaceAll({ version: 1, workspaces: [{ id: 'ws_main', name: 'My mind' }], collections: [], notes: [], settings: { ...settings() } });
-              createCollection('Ideas');
-              close();
-              go('/today');
-              route();
-            }
-          } }, 'Delete everything'))),
-      h('section', {},
-        h('h3', {}, 'Keyboard'),
-        h('dl', { class: 'keys' },
-          h('dt', {}, h('kbd', {}, `${modKey} K`)), h('dd', {}, 'Search or ask'),
-          h('dt', {}, h('kbd', {}, 'Alt N')), h('dd', {}, 'New note'),
-          h('dt', {}, h('kbd', {}, `${modKey} Shift F`)), h('dd', {}, 'Focus mode'),
-          h('dt', {}, h('kbd', {}, '[[')), h('dd', {}, 'Link a note'),
-          h('dt', {}, h('kbd', {}, '[] ')), h('dd', {}, 'Start a task'),
-          h('dt', {}, h('kbd', {}, '# ')), h('dd', {}, 'Heading')))),
-    onClose: () => renderSidebar(),
-  });
+  const item = (hash, ic, label, active, n) => h('a', { href: hash, class: `nav-item${active ? ' active' : ''}`, 'aria-current': active ? 'page' : null },
+    icon(ic, 20), h('span', { class: 'nav-label' }, label), n ? h('span', { class: 'nav-count' }, n) : null);
+  sidebar.replaceChildren(
+    h('div', { class: 'brand' },
+      h('img', { src: 'assets/icon.svg', alt: '', width: 36, height: 36 }),
+      h('span', {}, t('appName')),
+      iconBtn('x', t('close'), closeDrawer, { class: 'only-mobile drawer-x' })),
+    h('nav', { class: 'nav', 'aria-label': t('menu') },
+      item('#/', 'note', t('allNotes'), r.view === 'all', count.all),
+      item('#/reminders', 'bell', t('reminders'), r.view === 'reminders', count.reminders),
+      h('p', { class: 'nav-head' }, t('labels')),
+      S.labels().map((l) => item(`#/label/${encodeURIComponent(l.id)}`, 'tag', S.labelName(l), r.view === 'label' && r.id === l.id,
+        live.filter((n) => !n.archived && n.labels.includes(l.id)).length)),
+      h('button', { type: 'button', class: 'nav-item', onClick: openLabels }, icon('pencil', 20), h('span', { class: 'nav-label' }, t('editLabels'))),
+      h('div', { class: 'nav-sep' }),
+      item('#/archive', 'archive', t('archive'), r.view === 'archive'),
+      item('#/trash', 'trash', t('trash'), r.view === 'trash')),
+    h('p', { class: 'sb-foot' }, t('savedLocally')));
 }
 
-/* ---------------- keyboard ---------------- */
-document.addEventListener('keydown', (e) => {
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-    e.preventDefault();
-    palette();
-  } else if (e.altKey && e.code === 'KeyN') {
-    e.preventDefault();
-    newNote();
-  } else if (!typing && e.key === '/' && !document.querySelector('dialog[open]')) {
-    e.preventDefault();
-    palette();
-  } else if (e.key === 'Escape' && app.classList.contains('nav-open')) {
-    app.classList.remove('nav-open');
-  }
-});
-app.addEventListener('click', (e) => {
-  if (app.classList.contains('nav-open') && !sidebar.contains(e.target) && !e.target.closest('.only-mobile')) app.classList.remove('nav-open');
-});
-
-/* ---------------- reminders ---------------- */
-const notified = new Set();
-function checkReminders() {
-  const now = Date.now();
-  for (const n of getState().notes) {
-    if (!n.reminder || n.reminder > now || now - n.reminder > 2 * DAY || notified.has(n.id)) continue;
-    notified.add(n.id);
-    toast(`Reminder: ${n.title || 'Untitled'}`, { action: 'Open', onAction: () => openNote(n.id), timeout: 9000 });
-    if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
-      const notif = new Notification('MindSpace reminder', { body: n.title || 'Untitled', tag: n.id });
-      notif.onclick = () => {
-        window.focus();
-        openNote(n.id);
-      };
+/* ---------- header ---------- */
+function buildHeader() {
+  searchInput = h('input', { type: 'search', placeholder: t('search'), 'aria-label': t('search'), value: ui.query, enterkeyhint: 'search' });
+  searchInput.addEventListener('input', debounce(() => {
+    ui.query = searchInput.value;
+    renderContent();
+  }, 120));
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && searchInput.value) {
+      e.preventDefault();
+      searchInput.value = '';
+      ui.query = '';
+      renderContent();
     }
-  }
+  });
+  clockEl = h('div', { class: 'clock', 'aria-live': 'off' });
+  bellBtn = h('button', { type: 'button', class: 'icon-btn bell', onClick: () => go('#/reminders') }, icon('bell', 22));
+  return h('header', { class: 'top' },
+    iconBtn('menu', t('menu'), openDrawer, { class: 'only-mobile', 'aria-controls': 'sidebar', 'aria-expanded': 'false' }),
+    h('label', { class: 'search' }, icon('search', 20), searchInput),
+    clockEl,
+    bellBtn,
+    iconBtn('gear', t('settings'), openSettings, { size: 22 }));
 }
-setInterval(checkReminders, 60 * 1000);
-setTimeout(checkReminders, 1500);
+function tickClock() {
+  if (!clockEl) return;
+  const { time, date } = clockParts();
+  clockEl.replaceChildren(h('span', { class: 'clock-time' }, time), h('span', { class: 'clock-date' }, date));
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const end = start.getTime() + 86400000;
+  const today = S.notes().filter((n) => !n.trashedAt && n.reminder >= start.getTime() && n.reminder < end).length;
+  bellBtn.title = tn('remindersToday', today);
+  bellBtn.setAttribute('aria-label', `${t('reminders')}: ${tn('remindersToday', today)}`);
+  bellBtn.querySelector('.dot')?.remove();
+  if (today) bellBtn.append(h('span', { class: 'dot' }, today));
+}
 
-/* ---------------- live updates ---------------- */
-const refreshSidebar = debounce(renderSidebar, 120);
-const refreshPage = debounce(() => {
-  if (!['today', 'timeline'].includes(currentRoute().view)) return;
-  const a = document.activeElement;
-  // Don't wipe something the person is still typing.
-  if (a && main.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value.trim()) return;
-  const refocus = a?.classList.contains('capture-input');
-  route();
-  if (refocus) main.querySelector('.capture-input')?.focus();
-}, 150);
-on((evt) => {
-  if (evt.type === 'workspace' || evt.type === 'reset') return;
-  if (evt.type === 'collection') {
-    if (currentRoute().view !== 'note') route();
-    else renderSidebar();
+/* ---------- content ---------- */
+function renderContent() {
+  if (!contentEl) return;
+  const r = route();
+  const info = viewInfo(r);
+  const list = visible(r);
+  const filters = [['all', t('filterAll')], ['lists', t('filterLists')], ['reminders', t('filterReminders')], ['images', t('filterImages')]];
+  const filterLabel = ui.filter === 'all' ? t('filter') : filters.find((f) => f[0] === ui.filter)[1];
+  const view = S.settings().view;
+  document.title = `${info.title} · ${t('appName')}`;
+
+  const titleRow = h('div', { class: 'title-row' },
+    h('span', { class: `title-mark c-${info.mark}`, 'aria-hidden': 'true' }),
+    h('h1', {}, info.title),
+    h('span', { class: 'count' }, tn('notesCount', list.length)),
+    r.view !== 'trash' && r.view !== 'archive'
+      ? h('button', { type: 'button', class: 'btn btn-primary new-note', onClick: newNote }, icon('plus', 20), h('span', {}, t('newNote')))
+      : null);
+
+  const tools = h('div', { class: 'toolbar' },
+    r.view === 'trash'
+      ? h('p', { class: 'hint' }, t('trashHint'))
+      : h('button', {
+        type: 'button',
+        class: `btn btn-quiet filter${ui.filter !== 'all' ? ' on' : ''}`,
+        'aria-haspopup': 'menu',
+        onClick: (e) => menu(e.currentTarget, filters.map(([id, label]) => ({ label, checked: ui.filter === id, onClick: () => { ui.filter = id; renderContent(); } }))),
+      }, icon('filter', 18), h('span', {}, filterLabel), icon('chevron', 16)),
+    h('div', { class: 'tool-end' },
+      r.view === 'trash' && list.length
+        ? h('button', { type: 'button', class: 'btn btn-quiet danger', onClick: emptyTrash }, icon('trash', 18), t('emptyTrashBtn'))
+        : null,
+      h('div', { class: 'seg', role: 'group' },
+        iconBtn('list', t('listView'), () => S.setSetting('view', 'list'), { 'aria-pressed': String(view === 'list') }),
+        iconBtn('grid', t('gridView'), () => S.setSetting('view', 'grid'), { 'aria-pressed': String(view === 'grid') }))));
+
+  const boardHost = h('div', { class: `board ${view}`, id: 'board', tabindex: '-1' });
+  contentEl.replaceChildren(titleRow, tools, boardHost);
+  if (!list.length) {
+    const q = ui.query.trim();
+    boardHost.append(h('div', { class: 'empty' },
+      icon(r.view === 'trash' ? 'trash' : r.view === 'archive' ? 'archive' : r.view === 'reminders' ? 'bell' : 'note', 40),
+      h('p', {}, q ? t('emptySearch', { q }) : ui.filter !== 'all' ? t('emptyFilter') : info.empty)));
     return;
   }
-  refreshSidebar();
-  if (evt.type.startsWith('note')) refreshPage();
+  mountBoard(boardHost, sections(r, list), {
+    view,
+    mode: r.view === 'trash' ? 'trash' : 'notes',
+    onOpen: (id) => openEditor(id),
+    onLabel: (id) => go(`#/label/${encodeURIComponent(id)}`),
+  });
+}
+
+function render() {
+  renderSidebar();
+  renderContent();
+  tickClock();
+}
+function renderAll() {
+  document.querySelector('.skip').textContent = t('skip');
+  contentEl = h('div', { class: 'content' });
+  panel.replaceChildren(buildHeader(), contentEl);
+  render();
+}
+
+let pending = false;
+S.on((kind) => {
+  if (kind === 'settings') applyTheme();
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    render();
+  });
 });
 
-/* ---------------- boot ---------------- */
-if (!location.hash) {
-  history.replaceState(null, '', getState().notes.some((n) => n.id === 'n_welcome') && !sessionStorage.getItem('ms.seen') ? '#/note/n_welcome' : '#/today');
-  sessionStorage.setItem('ms.seen', '1');
+/* ---------- actions ---------- */
+function newNote() {
+  const r = route();
+  openEditor(null, { defaults: r.view === 'label' ? { labels: [r.id] } : {} });
 }
-route();
 
-// Small console handle for debugging.
-window.mindspace = { state: getState, parseNote };
+async function emptyTrash() {
+  const ok = await confirmDialog({ title: t('emptyTrashConfirm'), body: t('cantUndo'), confirm: t('emptyTrashBtn'), danger: true });
+  if (!ok) return;
+  S.emptyTrash();
+  toast(t('trashEmptied'));
+}
+
+/* ---------- drawer (phones) ---------- */
+function openDrawer() {
+  app.classList.add('drawer-open');
+  $('#scrim').hidden = false;
+  panel.querySelector('[aria-controls="sidebar"]')?.setAttribute('aria-expanded', 'true');
+  sidebar.querySelector('.nav-item')?.focus();
+}
+function closeDrawer() {
+  if (!app.classList.contains('drawer-open')) return;
+  app.classList.remove('drawer-open');
+  $('#scrim').hidden = true;
+  panel.querySelector('[aria-controls="sidebar"]')?.setAttribute('aria-expanded', 'false');
+}
+$('#scrim').addEventListener('click', closeDrawer);
+
+/* ---------- labels ---------- */
+function openLabels() {
+  closeDrawer();
+  const listEl = h('div', { class: 'label-rows' });
+  const renderRows = () => {
+    listEl.replaceChildren(...S.labels().map((l) => {
+      const input = h('input', { type: 'text', class: 'field', value: S.labelName(l), 'aria-label': t('renameLabel'), maxlength: '40', dir: 'auto' });
+      const commit = () => {
+        const v = input.value.trim();
+        if (!v || v === S.labelName(l)) {
+          input.value = S.labelName(l);
+          return;
+        }
+        if (!S.renameLabel(l.id, v)) {
+          toast(t('labelExists', { name: v }));
+          input.value = S.labelName(l);
+        }
+      };
+      input.addEventListener('change', commit);
+      input.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), input.blur()));
+      return h('div', { class: 'label-row' }, icon('tag', 18), input,
+        iconBtn('trash', t('deleteLabel'), async () => {
+          const ok = await confirmDialog({ title: t('deleteLabelConfirm', { name: S.labelName(l) }), body: t('deleteLabelDesc'), confirm: t('deleteLabel'), danger: true });
+          if (!ok) return;
+          if (route().view === 'label' && route().id === l.id) go('#/');
+          S.deleteLabel(l.id);
+          renderRows();
+        }));
+    }));
+    if (!S.labels().length) listEl.append(h('p', { class: 'hint' }, t('noLabels')));
+  };
+  const newInput = h('input', { type: 'text', class: 'field', placeholder: t('newLabelPh'), 'aria-label': t('newLabelPh'), maxlength: '40', dir: 'auto' });
+  const add = () => {
+    const v = newInput.value.trim();
+    if (!v) return;
+    if (S.findLabelByName(v)) {
+      toast(t('labelExists', { name: v }));
+      return;
+    }
+    S.createLabel(v);
+    newInput.value = '';
+    renderRows();
+    newInput.focus();
+  };
+  newInput.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), add()));
+  renderRows();
+  modal({
+    title: t('editLabels'),
+    className: 'labels-modal',
+    body: [h('div', { class: 'label-new' }, icon('plus', 18), newInput, h('button', { type: 'button', class: 'btn btn-primary', onClick: add }, t('add'))), listEl],
+    footer: null,
+  });
+  newInput.focus();
+}
+
+/* ---------- settings ---------- */
+function seg(name, options, value, onPick) {
+  return h('div', { class: 'seg wide', role: 'radiogroup', 'aria-label': name },
+    options.map(([id, label]) => h('button', {
+      type: 'button',
+      role: 'radio',
+      'aria-checked': String(value === id),
+      onClick: (e) => {
+        e.currentTarget.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === e.currentTarget)));
+        onPick(id);
+      },
+    }, label)));
+}
+
+function openSettings() {
+  closeDrawer();
+  const fileInput = h('input', { type: 'file', accept: 'application/json,.json', hidden: true });
+  fileInput.addEventListener('change', () => importBackup(fileInput.files?.[0]));
+  const { close } = modal({
+    title: t('settings'),
+    className: 'settings',
+    body: [
+      h('section', { class: 'set' },
+        h('h3', {}, t('language')),
+        seg(t('language'), LANGS.map((l) => [l.id, l.label]), getLang(), (id) => {
+          S.setSetting('lang', id);
+          setLang(id);
+          close();
+          renderAll();
+          openSettings();
+        })),
+      h('section', { class: 'set' },
+        h('h3', {}, t('appearance')),
+        seg(t('appearance'), [['system', t('themeSystem')], ['light', t('themeLight')], ['dark', t('themeDark')]], S.settings().theme, (id) => S.setSetting('theme', id))),
+      h('section', { class: 'set' },
+        h('h3', {}, t('backup')),
+        h('p', { class: 'hint' }, t('backupDesc')),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'btn', onClick: exportBackup }, icon('download', 18), t('exportBackup')),
+          h('button', { type: 'button', class: 'btn', onClick: () => fileInput.click() }, icon('upload', 18), t('importBackup')),
+          fileInput)),
+      h('section', { class: 'set only-desktop' },
+        h('h3', {}, t('shortcuts')),
+        h('dl', { class: 'keys' },
+          h('dt', {}, h('kbd', {}, 'N')), h('dd', {}, t('scNew')),
+          h('dt', {}, h('kbd', {}, '/')), h('dd', {}, t('scSearch')),
+          h('dt', {}, h('kbd', {}, 'Esc')), h('dd', {}, t('scClose')))),
+      h('section', { class: 'set' },
+        h('h3', {}, t('startOver')),
+        h('button', {
+          type: 'button',
+          class: 'btn danger',
+          onClick: async () => {
+            const ok = await confirmDialog({ title: t('deleteAllConfirm'), body: t('deleteAllDesc'), confirm: t('deleteAllBtn'), danger: true });
+            if (!ok) return;
+            await S.deleteEverything();
+            close();
+            go('#/');
+            toast(t('allDeleted'));
+          },
+        }, icon('trash', 18), t('deleteAll'))),
+    ],
+  });
+}
+
+async function exportBackup() {
+  const data = S.snapshot();
+  const ids = data.notes.map((n) => n.imageId).filter(Boolean);
+  const images = await exportImages(ids);
+  const stamp = new Date().toISOString().slice(0, 10);
+  download(`mindspace-backup-${stamp}.json`, JSON.stringify({ app: 'mindspace', version: 2, exportedAt: new Date().toISOString(), notes: data.notes, labels: data.labels, images }));
+  toast(t('exportDone'));
+}
+
+async function importBackup(file) {
+  if (!file) return;
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    data = null;
+  }
+  if (!data || data.app !== 'mindspace' || !S.validNotes(data.notes)) {
+    toast(t('importFailed'));
+    return;
+  }
+  const ok = await confirmDialog({ title: t('importConfirm'), body: t('importDesc'), confirm: t('replace') });
+  if (!ok) return;
+  await importImages(data.images || {});
+  S.replaceAll(data);
+  document.querySelector('dialog.settings')?.close();
+  go('#/');
+  toast(t('importDone'));
+}
+
+/* ---------- reminders ---------- */
+function checkReminders() {
+  const now = Date.now();
+  for (const n of S.notes()) {
+    if (!n.reminder || n.reminderFired || n.trashedAt || n.reminder > now) continue;
+    S.markReminderFired(n.id);
+    const title = n.title || n.text.split('\n')[0] || t('untitled');
+    toast(t('reminderFired', { title }), { action: t('open'), onAction: () => openEditor(n.id), ms: 15000 });
+    if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+      try {
+        const note = new Notification(t('reminderFired', { title }), { body: n.text.slice(0, 120), icon: 'assets/icon.svg', tag: n.id, lang: getLang(), dir: document.dir });
+        note.onclick = () => {
+          window.focus();
+          openEditor(n.id);
+          note.close();
+        };
+      } catch { /* some browsers only allow notifications from a service worker */ }
+    }
+  }
+}
+
+/* ---------- keyboard ---------- */
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && app.classList.contains('drawer-open')) {
+    closeDrawer();
+    return;
+  }
+  const typing = e.target.closest?.('input, textarea, select, [contenteditable="true"]');
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || editorOpen() || document.querySelector('dialog[open]')) return;
+  if (e.code === 'KeyN') {
+    e.preventDefault();
+    if (route().view !== 'trash' && route().view !== 'archive') newNote();
+  } else if (e.code === 'Slash' || e.key === '/') {
+    e.preventDefault();
+    searchInput?.focus();
+  }
+});
+
+/* ---------- start ---------- */
+renderAll();
+setInterval(tickClock, 20000);
+setInterval(checkReminders, 15000);
+setTimeout(checkReminders, 1500);
+window.mindspace = { S };
