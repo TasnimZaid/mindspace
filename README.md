@@ -29,6 +29,16 @@ Simple, colorful notes for everyday use at work and at home. The interface is in
 
 Notes and checklists, nine colors, pinning, labels (Work and Home to start), reminders with browser notifications, images, a Recipes section (ingredients, method and a video), YouTube links that play inside a note, optional days of the week with a By day view, search that understands Arabic spelling variants, filters, grid and list views, archive, trash (emptied after 30 days), light and dark themes, and a layout that works on phones.
 
+## التثبيت على الهاتف · Install on your phone
+
+- **أندرويد (Chrome):** افتح الموقع، ثم **الإعدادات ← تثبيت التطبيق**، أو قائمة المتصفح ⋮ ← «تثبيت التطبيق».
+- **iPhone / iPad (Safari):** افتح الموقع، اضغط زر المشاركة، ثم «إضافة إلى الشاشة الرئيسية».
+- **الحاسوب (Chrome / Edge):** زر التثبيت في شريط العنوان.
+
+يفتح التطبيق المثبّت بملء الشاشة وبأيقونته الخاصة، ويعمل دون إنترنت بعد أول فتح.
+
+**Android (Chrome):** open the site, then **Settings → Install the app**, or the browser menu ⋮ → “Install app”. **iPhone / iPad (Safari):** tap Share, then “Add to Home Screen”. **Desktop (Chrome / Edge):** the install button in the address bar. The installed app opens full screen with its own icon and works offline after the first visit. On iPhone the installed app keeps its own copy of your notes, separate from Safari: use a backup to move them over.
+
 ## الخصوصية · Privacy
 
 لا يوجد خادم ولا حساب. تُحفظ ملاحظاتك في متصفحك على هذا الجهاز فقط. استخدم **الإعدادات ← تصدير نسخة احتياطية** لحفظ نسخة، و**استيراد** لنقلها إلى جهاز آخر.

@@ -44,10 +44,19 @@ const go = (hash) => {
   else location.hash = hash;
 };
 window.addEventListener('hashchange', () => {
+  if (openNewFromHash()) return;
   closeDrawer();
   render();
   panel.scrollTop = 0;
 });
+/** The home-screen shortcut "New note" opens #/new. */
+function openNewFromHash() {
+  if (location.hash !== '#/new') return false;
+  history.replaceState(null, '', '#/');
+  render();
+  openEditor(null);
+  return true;
+}
 
 /* ---------- which notes ---------- */
 function matches(n, q) {
@@ -394,6 +403,7 @@ function openSettings() {
           h('button', { type: 'button', class: 'btn', onClick: exportBackup }, icon('download', 18), t('exportBackup')),
           h('button', { type: 'button', class: 'btn', onClick: () => fileInput.click() }, icon('upload', 18), t('importBackup')),
           fileInput)),
+      appSection(),
       h('section', { class: 'set only-desktop' },
         h('h3', {}, t('shortcuts')),
         h('dl', { class: 'keys' },
@@ -486,8 +496,52 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+/* ---------- install as an app ---------- */
+let installEvent = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  installEvent = e;
+});
+window.addEventListener('appinstalled', () => {
+  installEvent = null;
+  toast(t('appInstalled'));
+});
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+function appSection() {
+  const sec = h('section', { class: 'set' }, h('h3', {}, t('appSection')));
+  if (standalone()) {
+    sec.append(h('p', { class: 'hint' }, t('installedNote')));
+    if (isIos()) sec.append(h('p', { class: 'hint' }, t('iosStorageNote')));
+    return sec;
+  }
+  sec.append(h('p', { class: 'hint' }, t('installDesc')));
+  if (installEvent) {
+    sec.append(h('div', { class: 'row' }, h('button', {
+      type: 'button',
+      class: 'btn btn-primary',
+      onClick: async () => {
+        const evt = installEvent;
+        installEvent = null;
+        evt.prompt();
+        await evt.userChoice.catch(() => null);
+        document.querySelector('dialog.settings')?.close();
+      },
+    }, icon('download', 18), t('installBtn'))));
+  } else if (isIos()) {
+    sec.append(h('p', { class: 'hint install-how' }, t('installIos')), h('p', { class: 'hint' }, t('iosStorageNote')));
+  } else {
+    sec.append(h('p', { class: 'hint install-how' }, t('installOther')));
+  }
+  return sec;
+}
+
 /* ---------- start ---------- */
 renderAll();
+openNewFromHash();
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
 setInterval(tickClock, 20000);
 setInterval(checkReminders, 15000);
 setTimeout(checkReminders, 1500);

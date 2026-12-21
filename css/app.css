@@ -575,3 +575,6 @@ kbd { display: inline-block; min-width: 30px; padding: 3px 8px; border: 1px soli
   .app { display: block; padding: 0; height: auto; }
   .panel { border: 0; overflow: visible; }
 }
+
+/* ---------- install hint ---------- */
+.install-how { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--field); color: var(--ink-2); }
