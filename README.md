@@ -66,3 +66,7 @@ Then open <http://localhost:8000>. (Opening `index.html` straight from disk won'
 Plain HTML, CSS and JavaScript modules. Fonts: Instrument Sans and Newsreader (with IBM Plex Sans Arabic and Noto Naskh Arabic). The optional assistant uses the official Anthropic TypeScript SDK, loaded from esm.sh.
 
 Made with the help of Claude.
+
+## License
+
+[MIT](LICENSE). You're free to use, change and share this code, as long as the license notice stays with it.
